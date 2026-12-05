@@ -1291,6 +1291,13 @@ def self_test(pub, deep=False) -> list:
         cfile.write_text(json.dumps(make(sha_="0" * 64)), encoding="utf-8")
         got = check_problems(troot)[0]
         check("checks: a different pattern_sha256 is RED", len(got) == 1 and "pattern_sha256 differs" in got[0], got)
+        refx = make()
+        refx["reference"]["sha256"] = "0" * 64
+        refx["proof"]["check_sha256"] = check_digest(refx)
+        cfile.write_text(json.dumps(refx), encoding="utf-8")
+        got = check_problems(troot)[0]
+        check("checks: a reference sha256 that is not the pattern's is RED",
+              len(got) == 1 and "pattern_sha256 differs" in got[0], got)
         cfile.write_text(good, encoding="utf-8")
         src.write_text("def f(x):\n    return x + 2\n", encoding="utf-8")
         got = check_problems(troot)[0]
