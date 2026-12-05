@@ -16,6 +16,12 @@ Green means the library is what it claims:
   (h) twin contract divergence == the number MANIFEST.json declares it to be
   (k) every shippable pattern has its doc card: `<stem>.md` beside its source (decision D6,
       2026-10-31). The walk is the census's own set (shippable_files), so no lane is skipped
+  (l) checks/ — the signed subtree of ForgeProof checks: its signature is valid, every check
+      names an existing pattern (`checks/<lane>/.../<stem>.check.json` -> `<lane>/.../<file>`),
+      its pattern_sha256 equals that file's sha256 today, its content matches the digest its
+      proof was computed on, and its proof is accepted with a PASS control. A census line
+      "N checks / M patterns" is printed. A pattern with no check is NOT RED. Content rules
+      live in check_problem(), the ONE helper that tools/ingest_checks.py also refuses with.
 
 RULER v2 — 2026-07-27, the NATIVE LANE (versioned change, the maintainer's yes).
 Until now (f) assumed every cpp/go file is a CONVERSION TWIN of a python/r pattern. That was
@@ -81,7 +87,7 @@ CLOSED: any verdict it does not recognise is inconclusive, never a pass.
 
 Requires `folder-nature>=0.2` (falls back to the v-next checkout on sys.path).
 """
-import argparse, json, os, re, shutil, signal, subprocess, sys, tempfile, time
+import argparse, hashlib, json, os, re, shutil, signal, subprocess, sys, tempfile, time
 from pathlib import Path
 
 from _check_folder_nature import add_dev_checkout as _dev, require as _require  # noqa: E402
@@ -112,6 +118,15 @@ TWIN_LANES = (("cpp", ".cpp"), ("go", ".go"), ("rust", ".rs"))
 # The six language lanes and their pattern extension. ONE definition: the census counts this set
 # as total_shippable and (k) demands a card for every member of it, so the two cannot drift.
 LANE_EXT = {"python": ".py", "cpp": ".cpp", "rust": ".rs", "go": ".go", "r": ".R", "javascript": ".js"}
+
+# (l) The checks subtree. NOT one of SIGNED_SUBTREES: those are pattern lanes, and the census and
+# the MANIFEST.json per-subtree rules count pattern files by LANE_EXT. checks/ holds no pattern, so it
+# is signed and verified on its own, and MANIFEST.json does not change.
+CHECKS_SUBTREE = "checks"
+CHECK_SUFFIX = ".check.json"
+CHECK_FORMAT = "forgeproof-check"
+CHECKS_DOCS = {"README.md"}                                              # the one doc, at checks/ root
+SIGN_ARTIFACTS = {"MANIFEST.aura", "MANIFEST.aura.sig", "aura-signing.pub"}  # written by sign_directory
 
 
 class GateTimeout(Exception):
@@ -423,6 +438,104 @@ def missing_cards(root: Path) -> list:
     """
     return sorted(p for files in shippable_files(root).values() for p in files
                   if not p.with_suffix(".md").is_file())
+
+
+def check_digest(check: dict) -> str:
+    """sha256 of a check minus its ``control`` and ``proof`` records: ForgeProof's own rule
+    (forgeproof.checks.format.check_digest). The self-test pins it to a digest ForgeProof computed,
+    and tools/ingest_checks.py refuses any check on which the two disagree."""
+    body = {k: v for k, v in check.items() if k not in ("control", "proof")}
+    text = json.dumps(body, sort_keys=True, separators=(",", ":"), allow_nan=False) + "\n"
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _file_sha256(p: Path) -> str:
+    return hashlib.sha256(p.read_bytes()).hexdigest()
+
+
+def check_problem(root: Path, rel, check, shippable=None):
+    """(l) What is wrong with ONE check, or None. ``rel`` is its path under checks/.
+
+    Pure over (root, rel, check) so the self-test drives it on fixtures and ingest refuses with it."""
+    rel = Path(rel)
+    name = f"{CHECKS_SUBTREE}/{rel.as_posix()}"
+    if not rel.name.endswith(CHECK_SUFFIX):
+        return f"{name}: not a check (*{CHECK_SUFFIX})"
+    if not isinstance(check, dict) or check.get("format") != CHECK_FORMAT:
+        return f"{name}: not a {CHECK_FORMAT} file"
+    stem = rel.name[:-len(CHECK_SUFFIX)]
+    pat = check.get("pattern") if isinstance(check.get("pattern"), dict) else {}
+    ref = check.get("reference") if isinstance(check.get("reference"), dict) else {}
+    proof = check.get("proof") if isinstance(check.get("proof"), dict) else {}
+    control = check.get("control") if isinstance(check.get("control"), dict) else {}
+    ext = LANE_EXT.get(rel.parts[0]) if len(rel.parts) > 1 else None
+    f = pat.get("file")
+    if (not isinstance(f, str) or ext is None or Path(f).name != f or f != stem + ext
+            or pat.get("id") != stem):
+        return (f"{name}: names pattern {pat.get('id')!r} file {f!r}, which is not its own path's "
+                f"pattern ({stem}{ext or ' in no lane'})")
+    target = root / rel.parent / f
+    if shippable is None:
+        shippable = {p for v in shippable_files(root).values() for p in v}
+    if target not in shippable or not target.is_file():
+        return f"{name}: names a missing pattern ({(rel.parent / f).as_posix()} is not in the library)"
+    sha = _file_sha256(target)
+    if pat.get("sha256") != sha or ref.get("sha256") != sha:
+        return (f"{name}: pattern_sha256 differs from {(rel.parent / f).as_posix()} "
+                f"(check {str(pat.get('sha256'))[:12]}, reference {str(ref.get('sha256'))[:12]}, "
+                f"library {sha[:12]})")
+    try:
+        digest = check_digest(check)
+    except (TypeError, ValueError) as e:
+        return f"{name}: cannot be digested ({e})"
+    if proof.get("check_sha256") != digest:
+        return f"{name}: tampered — its content is not what its proof was computed on (digest differs)"
+    if proof.get("accepted") is not True:
+        return f"{name}: its proof is not accepted"
+    if control.get("verdict") != "PASS":
+        return f"{name}: its control is not PASS ({control.get('verdict')!r})"
+    return None
+
+
+def check_problems(root: Path):
+    """(l) Content of every file under checks/: (failures, number of checks). No checks/ -> ([], 0)."""
+    croot = root / CHECKS_SUBTREE
+    if not croot.is_dir():
+        return [], 0
+    shippable = {p for v in shippable_files(root).values() for p in v}
+    fails, n = [], 0
+    for p in sorted(croot.rglob("*")):
+        if p.is_dir() or "__pycache__" in p.parts:
+            continue
+        rel = p.relative_to(croot)
+        if not p.name.endswith(CHECK_SUFFIX):
+            if len(rel.parts) == 1 and (p.name in CHECKS_DOCS or p.name in SIGN_ARTIFACTS):
+                continue
+            fails.append(f"{CHECKS_SUBTREE}/{rel.as_posix()}: not a check (only *{CHECK_SUFFIX} "
+                         f"and {', '.join(sorted(CHECKS_DOCS))} belong in {CHECKS_SUBTREE}/)")
+            continue
+        n += 1
+        try:
+            check = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, ValueError) as e:
+            fails.append(f"{CHECKS_SUBTREE}/{rel.as_posix()}: unreadable check ({e})")
+            continue
+        why = check_problem(root, rel, check, shippable)
+        if why:
+            fails.append(why)
+    return fails, n
+
+
+def checks_signature(root: Path, pub) -> list:
+    """(l) The checks/ signature: [] when authentic + unaltered (or when there is no checks/)."""
+    croot = root / CHECKS_SUBTREE
+    if not croot.is_dir():
+        return []
+    try:
+        rep = signing.verify_directory(croot, pub)
+    except (signing.SigningError, OSError, ValueError) as e:
+        return [f"{CHECKS_SUBTREE}: {e}"]
+    return [] if rep.ok else [f"{CHECKS_SUBTREE}: {rep.summary()}"]
 
 
 def census_mismatches(root, manifest) -> list:
@@ -741,6 +854,17 @@ def run_checks(pub, gate=False, inject_all=frozenset(), inject_lang=None,
         f" pattern(s), {len(nocard)} without a card" + (" — OK" if not nocard else ""))
     fails.extend(f"{p.relative_to(ROOT)}: no doc card ({p.with_suffix('.md').name} missing)"
                  for p in nocard)
+
+    # (l) checks/ — signature, then every check's content; a pattern with no check is not RED
+    csig = checks_signature(ROOT, pub)
+    if (ROOT / CHECKS_SUBTREE).is_dir():
+        say(f"[{CHECKS_SUBTREE:22}] signature: {'authentic + unaltered' if not csig else csig[0]}")
+    cfails, n_checks = check_problems(ROOT)
+    n_pat = sum(len(v) for v in shippable_files(ROOT).values())
+    say(f"[checks census         ] {n_checks} checks / {n_pat} patterns"
+        + (" — OK" if not (csig or cfails) else f" — {len(csig) + len(cfails)} problem(s)"))
+    fails.extend(csig)
+    fails.extend(cfails)
 
     return fails
 
@@ -1123,6 +1247,83 @@ def self_test(pub, deep=False) -> list:
         (troot / "javascript/foo.md").mkdir()
         check("cards: a DIRECTORY named <stem>.md is not a card",
               [p.name for p in missing_cards(troot)] == ["foo.js"], missing_cards(troot))
+
+    # --- (l) checks: non-vacuity probes (content rules; the signature arm runs on a tree copy) -----
+    check("checks: the digest rule is ForgeProof's (pinned to a digest ForgeProof computed)",
+          check_digest({"version": 3, "calls": [{"fn": "f", "args": [1, 2.5], "kwargs": {"$dict": []},
+                                                  "result": [3.5]}],
+                        "proof": {"x": 1}, "control": {"y": 2},
+                        "pattern": {"id": "foo", "file": "foo.py"}})
+          == "12a73006e4aa8fbb3bda8d1dd55d5fc51779730e574824cded31dee3b9761001")
+    with tempfile.TemporaryDirectory() as td:
+        troot = Path(td)
+        src = troot / "python/data-science/shelf/foo.py"
+        src.parent.mkdir(parents=True)
+        src.write_text("def f(x):\n    return x + 1\n", encoding="utf-8")
+        src.with_suffix(".md").write_text("# card\n", encoding="utf-8")
+        sha = _file_sha256(src)
+
+        def make(stem="foo", sha_=sha):
+            c = {"format": CHECK_FORMAT, "version": 3, "calls": [{"fn": "f", "args": [1], "result": 2}],
+                 "pattern": {"id": stem, "file": stem + ".py", "sha256": sha_},
+                 "reference": {"name": "reference/" + stem + ".py", "sha256": sha_},
+                 "control": {"verdict": "PASS"}, "proof": {"accepted": True}}
+            c["proof"]["check_sha256"] = check_digest(c)
+            return c
+
+        cdir = troot / CHECKS_SUBTREE / "python/data-science/shelf"
+        check("checks: no checks/ -> nothing, 0 checks (a pattern with no check is not RED)",
+              check_problems(troot) == ([], 0), check_problems(troot))
+        cdir.mkdir(parents=True)
+        cfile = cdir / ("foo" + CHECK_SUFFIX)
+        cfile.write_text(json.dumps(make()), encoding="utf-8")
+        (troot / CHECKS_SUBTREE / "README.md").write_text("# checks\n", encoding="utf-8")
+        check("checks: a correct check is SILENT and counted",
+              check_problems(troot) == ([], 1), check_problems(troot))
+        good = cfile.read_text(encoding="utf-8")
+        tampered = make()
+        tampered["calls"][0]["result"] = 3
+        cfile.write_text(json.dumps(tampered), encoding="utf-8")
+        got = check_problems(troot)[0]
+        check("checks: a tampered check is RED and NAMED",
+              len(got) == 1 and got[0].startswith(f"{CHECKS_SUBTREE}/python/data-science/shelf/foo"
+                                                  f"{CHECK_SUFFIX}: tampered"), got)
+        cfile.write_text(json.dumps(make(sha_="0" * 64)), encoding="utf-8")
+        got = check_problems(troot)[0]
+        check("checks: a different pattern_sha256 is RED", len(got) == 1 and "pattern_sha256 differs" in got[0], got)
+        cfile.write_text(good, encoding="utf-8")
+        src.write_text("def f(x):\n    return x + 2\n", encoding="utf-8")
+        got = check_problems(troot)[0]
+        check("checks: a pattern edited after its check is RED", len(got) == 1 and "pattern_sha256 differs" in got[0], got)
+        src.write_text("def f(x):\n    return x + 1\n", encoding="utf-8")
+        ghost = cdir / ("ghost" + CHECK_SUFFIX)
+        ghost.write_text(json.dumps(make("ghost")), encoding="utf-8")
+        got = check_problems(troot)[0]
+        check("checks: a check naming a missing pattern is RED and named",
+              len(got) == 1 and "ghost" in got[0] and "names a missing pattern" in got[0], got)
+        ghost.rename(cdir / "ghost.txt")
+        got = check_problems(troot)[0]
+        check("checks: a stray file in checks/ is RED", len(got) == 1 and "not a check" in got[0], got)
+        (cdir / "ghost.txt").rename(ghost)
+        mis = make()
+        mis["pattern"]["id"] = "bar"
+        mis["proof"]["check_sha256"] = check_digest(mis)
+        ghost.write_text(json.dumps(mis), encoding="utf-8")
+        got = check_problems(troot)[0]
+        check("checks: a check naming another pattern than its path is RED",
+              len(got) == 1 and "not its own path's pattern" in got[0], got)
+        unacc = make()
+        unacc["proof"]["accepted"] = False
+        cfile.write_text(json.dumps(unacc), encoding="utf-8")
+        ghost.rename(cdir / "ghost.check.off")
+        (cdir / "ghost.check.off").rename(troot / "ghost.check.off")
+        got = check_problems(troot)[0]
+        check("checks: an unaccepted proof is RED", len(got) == 1 and "not accepted" in got[0], got)
+        bad_ctl = make()
+        bad_ctl["control"]["verdict"] = "FAIL"
+        cfile.write_text(json.dumps(bad_ctl), encoding="utf-8")
+        got = check_problems(troot)[0]
+        check("checks: a control that is not PASS is RED", len(got) == 1 and "control is not PASS" in got[0], got)
 
     # --- non-vacuity against the real tree -------------------------------------------------
     live_all, live_lang, _, _ = load_quarantine(ROOT)

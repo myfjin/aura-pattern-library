@@ -1,0 +1,119 @@
+{
+  "manifest_version": 1,
+  "trademark": "AURA Pattern Library",
+  "created": "2026-12-05",
+  "algorithm": "ed25519",
+  "public_key": "a051daad9b4724643d553430f4a3151cb9edb5182d806ab254ebe3a97deb046c",
+  "files": [
+    {
+      "path": "README.md",
+      "sha256": "f494792c96c66f721910c7ea8a0f0cff9809fbd7470b1370ac0facbe7abea9de",
+      "bytes": 1977
+    },
+    {
+      "path": "python/data-science/bayesian_iii_modeling_and_selection/bic_selects_true_degree.check.json",
+      "sha256": "c6cb64c1b23549ac9bbb0a2b23e9c7c50f16077578ac43dc6aad35075240a89a",
+      "bytes": 13155
+    },
+    {
+      "path": "python/data-science/bayesian_iii_modeling_and_selection/gp_regression_marginal_likelihood.check.json",
+      "sha256": "d0f8570d0162ff873afdb4f19b3c7170422eb58cb103f3208dca6b0a289acc23",
+      "bytes": 13462
+    },
+    {
+      "path": "python/data-science/causal_inference_ii/heterogeneous_effects_subgroups.check.json",
+      "sha256": "97848e8205bc8f55cbf3faff64fd79e988b3c4ed29a4e52a3682f0592db82a7b",
+      "bytes": 16777
+    },
+    {
+      "path": "python/data-science/causal_inference_ii/mediation_effects_decomposition.check.json",
+      "sha256": "d2d7e06b63acdebaab62fe118317a1c8d099b0ed19ae897888296d0d09388bb5",
+      "bytes": 20354
+    },
+    {
+      "path": "python/data-science/causal_inference_ii/negative_control_outcome.check.json",
+      "sha256": "bcf6cc89829d83f645ff849f2031f0ed6381abbc83f31ad85013c00a965e583f",
+      "bytes": 15928
+    },
+    {
+      "path": "python/data-science/clustering_graph_and_anomaly/linear_discriminant_analysis.check.json",
+      "sha256": "dd7d7c7a8d14c1baaae8c4585163483bfda1f36b95a4a8e0cece335db41c7728",
+      "bytes": 6714
+    },
+    {
+      "path": "python/data-science/composed_tools/dtw_shape_drift_monitor.check.json",
+      "sha256": "06d1a6196ac048bf4a70f6c0d608111851febe3ef707e5186653d0fb51e7087e",
+      "bytes": 85635
+    },
+    {
+      "path": "python/data-science/data_wrangling_from_scratch/dedupe_records_fuzzy.check.json",
+      "sha256": "8dff7042255c5277024c6f6289ae68c79ef2e4e358f04412a551a41c81a54c11",
+      "bytes": 7709
+    },
+    {
+      "path": "python/data-science/data_wrangling_from_scratch/pivot_table.check.json",
+      "sha256": "612eb4565f3a4dde78b61b02ab13853825336290457e9ba0bafd028362d0ba22",
+      "bytes": 3863
+    },
+    {
+      "path": "python/data-science/econometrics_and_finance/black_scholes_monte_carlo.check.json",
+      "sha256": "5d166b92240f95d2f06a78a0021c13a872f8278dd9da9fff77e030e42220cf7a",
+      "bytes": 3295
+    },
+    {
+      "path": "python/data-science/information_theory_and_probability/conjugate_priors.check.json",
+      "sha256": "c734be5730ccef69215402d282ccf57bd8d46dfbda51bdc3afa611a4f535b839",
+      "bytes": 6462
+    },
+    {
+      "path": "python/data-science/preprocessing_and_eda/quantile_binning.check.json",
+      "sha256": "c4c1f24a797e0862c3f3b27d77c8d58ec90669ae1f02c76f0616c2534b0faf24",
+      "bytes": 7369
+    },
+    {
+      "path": "python/data-science/rankings_and_information_retrieval/ndcg_evaluation.check.json",
+      "sha256": "9bebc74618c1dfe10f76c4390de2f07836a6c4e15e49731e4e39752d909eb845",
+      "bytes": 3095
+    },
+    {
+      "path": "python/data-science/signal_processing_and_sequences/convolution_filtering.check.json",
+      "sha256": "87ebf34843ca1735c4108833f64af653a975ab7742963e3ad296234445a79c2f",
+      "bytes": 8530
+    },
+    {
+      "path": "python/data-science/signal_processing_and_sequences/discrete_fourier_transform.check.json",
+      "sha256": "54c31bf41cb1f0250d9ddbe05528c1abc05a61c6afbf5b59538b2021513ab4a2",
+      "bytes": 23672
+    },
+    {
+      "path": "python/data-science/statistical_modeling/em_two_coins.check.json",
+      "sha256": "d116ceced3d557d3f38017ff7c2914f566338504a53894d6a6803b9559218a75",
+      "bytes": 9575
+    },
+    {
+      "path": "python/data-science/streaming_iii/welford_decayed_moments.check.json",
+      "sha256": "79e0b4051103b7ae2038b28f746487fa48b75f8b1b71f2a54340044ab5278e04",
+      "bytes": 21887
+    },
+    {
+      "path": "python/data-science/survival_and_reliability/reliability_series_parallel.check.json",
+      "sha256": "9a91b94e220e12a2f720c2a1842d3de1292e4e0e419940bfa4447c7c3a08e7a5",
+      "bytes": 3491
+    },
+    {
+      "path": "python/programming/monitoring/time_series_db.check.json",
+      "sha256": "7804d9aca878de71ebea3b7f7004feec2bbd3f74a0b96e166ffbc996755e0a4e",
+      "bytes": 7330
+    },
+    {
+      "path": "python/system-administration/config-management/config_diff.check.json",
+      "sha256": "0be75a039268d400e4c087ce77b98d26ee77d35fdbbbc29e93738fdfec228328",
+      "bytes": 3929
+    },
+    {
+      "path": "python/system-administration/filesystem-integrity/dir_tree_diff.check.json",
+      "sha256": "cffdfbefb4f7b8a9ea2b0491cf6ab6f57dcea5777e1fd61724c7f8b97e222eed",
+      "bytes": 6436
+    }
+  ]
+}
