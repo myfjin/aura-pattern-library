@@ -24,8 +24,11 @@ with a PASS control. It prints a census line, `N checks / M patterns`. A pattern
 is not an error: most patterns have none yet.
 
 A PASS means "matches the verified reference on the recorded calls". It is not a proof of
-correctness. Every check states its limits in its `limits` field, including the reference's
-stated conventions.
+correctness. The limits are not a field of the check file: `forgeproof check run --json` reports
+them in its `limits` field, including the reference's stated conventions. A check replays only
+calls to the top-level functions named in its `proof.scope.in_scope`. Class methods are not
+recorded as calls: a method is exercised only when one of those functions calls it, and
+`proof.scope.out_of_scope` does not list methods.
 
 Checks are added only by `tools/ingest_checks.py`, which signs this subtree. Never edit a check
 by hand: its digest and the signature both go RED.

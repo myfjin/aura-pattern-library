@@ -1204,11 +1204,29 @@ def self_test(pub, deep=False) -> list:
                             encoding="utf-8")
             bad = annotation_failures(Path(td), files=[broken])
             good = annotation_failures(Path(td), files=[fine])
-            check("(i) RED case: an unreadable signature is caught",
-                  len(bad) == 1 and "Tuple" in bad[0][2], bad)
+            # The shape is only importable where annotations are evaluated LAZILY (PEP 649, 3.14+).
+            # On an eager interpreter (3.10 on the deploy host) the def itself raises NameError: the
+            # file cannot import, (i) skips it by design, and the gate is what catches it. Each
+            # interpreter is asked for its own version: this process for (i), the gate's `python3`
+            # (looked up on PATH exactly as run_gate does) for the gate.
+            lazy_here = sys.version_info >= (3, 14)
+            lazy_gate = (bool(shutil.which(GATE[".py"][0])) and _run(
+                [GATE[".py"][0], "-c", "import sys; sys.exit(0 if sys.version_info >= (3, 14) else 1)"],
+                30) == 0)
+            if lazy_here:
+                check("(i) RED case: an unreadable signature is caught (lazy annotations)",
+                      len(bad) == 1 and "Tuple" in bad[0][2], bad)
+            else:
+                check("(i) eager annotations: the shape cannot import, so (i) is silent on it",
+                      bad == [], bad)
             check("(i) GREEN case: a resolvable signature is silent", good == [], good)
-            check("(i) the broken fixture still EXITS 0 — proving --gate is blind to it",
-                  run_gate(broken, timeout=30) == "ok")
+            gated = run_gate(broken, timeout=30)
+            if lazy_gate:
+                check("(i) the broken fixture still EXITS 0 — proving --gate is blind to it",
+                      gated == "ok", gated)
+            else:
+                check("(i) eager gate interpreter: the broken fixture FAILS the gate (the gate catches it)",
+                      gated == "fail", gated)
 
         # the WIRING: only a literal 'ok' may ever be bucketed as a pass
         check("only 'ok' is a pass", gate_outcome("ok")[0] == "pass")
@@ -1331,6 +1349,46 @@ def self_test(pub, deep=False) -> list:
         cfile.write_text(json.dumps(bad_ctl), encoding="utf-8")
         got = check_problems(troot)[0]
         check("checks: a control that is not PASS is RED", len(got) == 1 and "control is not PASS" in got[0], got)
+
+        # Re-sealed probes (v6 S4-B2 item 4): each fixture is wrong in ONE rule only and carries a
+        # digest recomputed over it, so no other rule can decide; the probes above did not do that
+        # for these three, and the parent's mutants P2/P3/P4 survived them.
+        def sealed(c):
+            c["proof"]["check_sha256"] = check_digest(c)
+            return c
+
+        acc = make()
+        acc["proof"]["accepted"] = "yes"                       # truthy, but not True
+        cfile.write_text(json.dumps(sealed(acc)), encoding="utf-8")
+        got = check_problems(troot)[0]
+        check("checks: a proof whose 'accepted' is truthy but not True is RED (re-sealed)",
+              len(got) == 1 and "not accepted" in got[0], got)
+        wid = make()
+        wid["pattern"]["id"] = "bar"                           # its own path and its right file
+        cfile.write_text(json.dumps(sealed(wid)), encoding="utf-8")
+        got = check_problems(troot)[0]
+        check("checks: an id other than the path's stem, with the right file, is RED (re-sealed)",
+              len(got) == 1 and "not its own path's pattern" in got[0], got)
+        for verdict in ("ERROR", "UNSUPPORTED", None):           # neither PASS nor FAIL
+            ctl = make()
+            ctl["control"]["verdict"] = verdict
+            cfile.write_text(json.dumps(sealed(ctl)), encoding="utf-8")
+            got = check_problems(troot)[0]
+            check(f"checks: a control verdict {verdict!r} (not PASS, not FAIL) is RED (re-sealed)",
+                  len(got) == 1 and "control is not PASS" in got[0], got)
+        cfile.write_text(good, encoding="utf-8")
+        check("checks: the fixture is clean again after the re-sealed probes",
+              check_problems(troot) == ([], 1), check_problems(troot))
+
+        # LV4, without a crash: a check whose path is in a lane but whose target file EXISTS and is
+        # not shippable (under __pycache__) must be named as a missing pattern, not read and passed.
+        pyc_rel = Path("python/data-science/shelf/__pycache__") / ("foo" + CHECK_SUFFIX)
+        hidden = troot / "python/data-science/shelf/__pycache__/foo.py"
+        hidden.parent.mkdir()
+        hidden.write_text("def f(x):\n    return x + 1\n", encoding="utf-8")
+        why = check_problem(troot, pyc_rel, make(sha_=_file_sha256(hidden)))
+        check("checks: a check whose target exists but is not shippable is a missing pattern (no crash)",
+              isinstance(why, str) and "names a missing pattern" in why, why)
 
     # --- non-vacuity against the real tree -------------------------------------------------
     live_all, live_lang, _, _ = load_quarantine(ROOT)

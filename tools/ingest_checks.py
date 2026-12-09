@@ -7,6 +7,10 @@
 SET.tsv: one check per line, `<source dir>\t<path under checks/>`; the source file is
 `<source dir>/<path under checks/>` (e.g. `python/data-science/<shelf>/<stem>.check.json`).
 
+First, the tree's own checks/ must be clean: its signature authentic and unaltered and every check
+in it verifying (library_verify.checks_signature + check_problems). Otherwise the ingest is refused
+before anything is written or signed, so a check altered since the last signing is never re-signed.
+
 Every check in the set is examined BEFORE anything is written; one refusal refuses the whole set,
 and each refusal names its check. A check is refused unless:
   - ForgeProof's own loader accepts it (format, version, proof record, digest);
@@ -146,6 +150,18 @@ def main(argv=None) -> int:
     ap.add_argument("--check-only", action="store_true", help="examine and re-trace; write nothing")
     args = ap.parse_args(argv)
 
+    # KD-S4B-1: ingest re-signs checks/, so a check altered since its last signing would be signed
+    # over silently. Refuse unless the checks/ already in this tree is authentic and every check
+    # in it verifies -- before anything is written (not even --scratch) and before anything is signed.
+    pub = (ROOT / "aura-signing.pub").read_text(encoding="utf-8").strip()
+    before = lv.checks_signature(ROOT, pub) + lv.check_problems(ROOT)[0]
+    if before:
+        print(f"REFUSED — {lv.CHECKS_SUBTREE}/ in this tree is not clean before ingest "
+              f"({len(before)} problem(s)); nothing was written:")
+        for w in before:
+            print(f"  - {w}")
+        return 1
+
     if args.scratch.exists():
         print(f"REFUSED — --scratch {args.scratch} exists; give a new directory")
         return 2
@@ -168,7 +184,6 @@ def main(argv=None) -> int:
         print(f"CHECK-ONLY — {len(ok)} check(s) would be ingested; nothing was written")
         return 0
 
-    pub = (ROOT / "aura-signing.pub").read_text(encoding="utf-8").strip()
     seed = signing.read_private_key(args.key)
     if signing.ed.publickey(bytes.fromhex(seed)).hex() != pub:
         print("REFUSED — the signing key is not this library's key (aura-signing.pub); nothing was written")
