@@ -22,6 +22,9 @@ Green means the library is what it claims:
       proof was computed on, and its proof is accepted with a PASS control. A census line
       "N checks / M patterns" is printed. A pattern with no check is NOT RED. Content rules
       live in check_problem(), the ONE helper that tools/ingest_checks.py also refuses with.
+      The table of class methods that the checks do not record, in checks/README.md, equals
+      what tools/unrecorded_methods.py generates from this tree; a table that is missing, stale
+      or cannot be generated is RED
 
 RULER v2 — 2026-07-27, the NATIVE LANE (versioned change, the maintainer's yes).
 Until now (f) assumed every cpp/go file is a CONVERSION TWIN of a python/r pattern. That was
@@ -87,7 +90,7 @@ CLOSED: any verdict it does not recognise is inconclusive, never a pass.
 
 Requires `folder-nature>=0.2` (falls back to the v-next checkout on sys.path).
 """
-import argparse, hashlib, json, os, re, shutil, signal, subprocess, sys, tempfile, time
+import argparse, hashlib, importlib.util, json, os, re, shutil, signal, subprocess, sys, tempfile, time
 from pathlib import Path
 
 from _check_folder_nature import add_dev_checkout as _dev, require as _require  # noqa: E402
@@ -126,6 +129,7 @@ CHECKS_SUBTREE = "checks"
 CHECK_SUFFIX = ".check.json"
 CHECK_FORMAT = "forgeproof-check"
 CHECKS_DOCS = {"README.md"}                                              # the one doc, at checks/ root
+METHODS_TOOL = "tools/unrecorded_methods.py"                             # writes the table in that doc
 SIGN_ARTIFACTS = {"MANIFEST.aura", "MANIFEST.aura.sig", "aura-signing.pub"}  # written by sign_directory
 
 
@@ -538,6 +542,31 @@ def checks_signature(root: Path, pub) -> list:
     return [] if rep.ok else [f"{CHECKS_SUBTREE}: {rep.summary()}"]
 
 
+def methods_table_problems(root: Path, tool: Path = ROOT / METHODS_TOOL) -> list:
+    """(l) [] when the methods table in checks/README.md is exactly what the generator writes for
+    ``root`` (or when there is no checks/). Fails closed: a missing README, missing markers, a
+    missing generator or any error while generating is a problem, never a pass.
+
+    Not part of check_problems(): ingest calls that before the table can know the new checks."""
+    if not (root / CHECKS_SUBTREE).is_dir():
+        return []
+    name = f"{CHECKS_SUBTREE}/README.md"
+    fix = f"run `python {METHODS_TOOL}`, then re-sign {CHECKS_SUBTREE}/"
+    try:
+        spec = importlib.util.spec_from_file_location("_unrecorded_methods", tool)
+        gen = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(gen)
+        have = (root / name).read_bytes().decode("utf-8")
+        want = gen.updated(have, root)
+    except Exception as e:  # noqa: BLE001 -- whatever stops the comparison is RED, not a crash
+        return [f"{name}: the table of unrecorded class methods cannot be checked "
+                f"({type(e).__name__}: {e}); fix that, {fix}"]
+    if have != want:
+        return [f"{name}: the table of unrecorded class methods is not what the generator writes "
+                f"for this tree; {fix}"]
+    return []
+
+
 def census_mismatches(root, manifest) -> list:
     """Recompute census fields from disk; return mismatches against the manifest dict.
 
@@ -690,12 +719,14 @@ def census_mismatches(root, manifest) -> list:
 
 
 def run_checks(pub, gate=False, inject_all=frozenset(), inject_lang=None,
-               quiet=False, probe=False) -> list:
+               quiet=False, probe=False, methods_tool=ROOT / METHODS_TOOL) -> list:
     """The checks. Returns the failure list.
 
     inject_* add IDs to the quarantine sets on top of the real ledgers — that is how self_test
     proves (e)/(f) can still fire. probe=True skips signature/watermark/catalog work so those
     injections cost a file walk, not a full verify; the quarantine logic is the SAME code path.
+    methods_tool is the generator that the methods table is compared with; self_test passes a
+    missing one to prove that this run uses the rule.
     """
     say = (lambda *a, **k: None) if quiet else print
     fails, disk_ids, source_ids = [], set(), set()
@@ -800,6 +831,10 @@ def run_checks(pub, gate=False, inject_all=frozenset(), inject_lang=None,
         for missing in sorted(stems - on_disk):
             fails.append(f"MANIFEST native_patterns[{tl}]: '{missing}' declared native but not on disk")
 
+    # (l) the methods table, here and not with the rest of (l) so that a probe run reaches it too
+    mfails = methods_table_problems(ROOT, methods_tool)
+    fails.extend(mfails)
+
     if probe:
         return fails
 
@@ -865,6 +900,8 @@ def run_checks(pub, gate=False, inject_all=frozenset(), inject_lang=None,
         + (" — OK" if not (csig or cfails) else f" — {len(csig) + len(cfails)} problem(s)"))
     fails.extend(csig)
     fails.extend(cfails)
+    if (ROOT / CHECKS_SUBTREE).is_dir():
+        say(f"[checks methods table  ] {'equals the generator output — OK' if not mfails else 'RED'}")
 
     return fails
 
@@ -1350,9 +1387,10 @@ def self_test(pub, deep=False) -> list:
         got = check_problems(troot)[0]
         check("checks: a control that is not PASS is RED", len(got) == 1 and "control is not PASS" in got[0], got)
 
-        # Re-sealed probes (v6 S4-B2 item 4): each fixture is wrong in ONE rule only and carries a
-        # digest recomputed over it, so no other rule can decide; the probes above did not do that
-        # for these three, and the parent's mutants P2/P3/P4 survived them.
+        # Re-sealed probes: each fixture is wrong in ONE rule only and carries a digest recomputed
+        # over it, so no other rule can decide. The probes above do not isolate these three rules:
+        # they still pass when any truthy `accepted` is let through, when the id is not compared,
+        # or when only a FAIL control is refused.
         def sealed(c):
             c["proof"]["check_sha256"] = check_digest(c)
             return c
@@ -1380,7 +1418,7 @@ def self_test(pub, deep=False) -> list:
         check("checks: the fixture is clean again after the re-sealed probes",
               check_problems(troot) == ([], 1), check_problems(troot))
 
-        # LV4, without a crash: a check whose path is in a lane but whose target file EXISTS and is
+        # The missing-pattern rule, without a crash: a check whose path is in a lane but whose target file EXISTS and is
         # not shippable (under __pycache__) must be named as a missing pattern, not read and passed.
         pyc_rel = Path("python/data-science/shelf/__pycache__") / ("foo" + CHECK_SUFFIX)
         hidden = troot / "python/data-science/shelf/__pycache__/foo.py"
@@ -1389,6 +1427,82 @@ def self_test(pub, deep=False) -> list:
         why = check_problem(troot, pyc_rel, make(sha_=_file_sha256(hidden)))
         check("checks: a check whose target exists but is not shippable is a missing pattern (no crash)",
               isinstance(why, str) and "names a missing pattern" in why, why)
+
+    # --- (l) the table of unrecorded class methods: every way to be stale or unreadable is RED ------
+    with tempfile.TemporaryDirectory() as td:
+        troot = Path(td)
+        check("methods table: no checks/ -> silent", methods_table_problems(troot) == [],
+              methods_table_problems(troot))
+        shelf = troot / "python/data-science/shelf"
+        cdir = troot / CHECKS_SUBTREE / "python/data-science/shelf"
+        shelf.mkdir(parents=True)
+        cdir.mkdir(parents=True)
+        boxed = ("class Oops(ValueError):\n    def __init__(self):\n        pass\n\n"
+                 "class Box:\n    def __len__(self):\n        return 0\n"
+                 "    def put(self):\n        pass\n    async def _take(self):\n        pass\n")
+        (shelf / "boxed.py").write_text(boxed, encoding="utf-8")
+        (shelf / "plain.py").write_text("def f(x):\n    return x\n", encoding="utf-8")
+        (shelf / "unchecked.py").write_text("class C:\n    def m(self):\n        pass\n", encoding="utf-8")
+        for stem in ("boxed", "plain"):
+            (cdir / (stem + CHECK_SUFFIX)).write_text("{}", encoding="utf-8")
+        # Written out by hand, not by the generator: it pins which methods are listed, and where.
+        row = ("| [`python/data-science/shelf/boxed.py`](python/data-science/shelf/boxed.check.json) "
+               "| `Box`: `put`, `_take` | `Oops(ValueError)`: `__init__`; `Box`: `__len__` |\n")
+        readme = troot / CHECKS_SUBTREE / "README.md"
+        begin = "<!-- BEGIN GENERATED TABLE: written by tools/unrecorded_methods.py, do not edit by hand -->\n"
+        end = "<!-- END GENERATED TABLE -->\n"
+
+        def table_red(name, frag):
+            got = methods_table_problems(troot)
+            check(f"methods table: {name} is RED and names the command to run",
+                  len(got) == 1 and frag in got[0] and f"python {METHODS_TOOL}" in got[0], got)
+
+        stale, unchecked = "is not what the generator writes", "cannot be checked"
+        table_red("a missing README", unchecked)
+        readme.write_text("# checks\n", encoding="utf-8")
+        table_red("a README without the table's markers", unchecked)
+        readme.write_text("# checks\n" + begin + end + "after\n", encoding="utf-8")
+        table_red("an empty table", stale)
+        try:
+            spec = importlib.util.spec_from_file_location("_unrecorded_methods", ROOT / METHODS_TOOL)
+            gen = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(gen)
+            fresh = gen.updated(readme.read_text(encoding="utf-8"), troot)
+        except Exception as e:  # noqa: BLE001 -- a missing or broken generator fails the probes, no crash
+            fresh = f"the generator failed: {type(e).__name__}: {e}\n"
+        readme.write_text(fresh, encoding="utf-8")
+        check("methods table: the generator's own output is SILENT", methods_table_problems(troot) == [],
+              methods_table_problems(troot))
+        check("methods table: one row, for the checked pattern with methods, ordinary and special apart",
+              row in fresh and fresh.count("\n| [") == 1, fresh)
+        check("methods table: the text around the table is kept",
+              fresh.startswith("# checks\n" + begin) and fresh.endswith(end + "after\n"), fresh)
+        readme.write_text(fresh.replace(row, ""), encoding="utf-8")
+        table_red("a deleted row", stale)
+        readme.write_text(fresh.replace("`put`, ", ""), encoding="utf-8")
+        table_red("one method missing from a row", stale)
+        readme.write_text(fresh.replace("`put`", "`get`"), encoding="utf-8")
+        table_red("another method's name, of the same length", stale)
+        readme.write_text(fresh.replace(row, row + row.replace("boxed", "gone")), encoding="utf-8")
+        table_red("a row for a check that does not exist", stale)
+        readme.write_text(fresh + begin + end, encoding="utf-8")
+        table_red("a second pair of markers", unchecked)
+        readme.write_text(fresh, encoding="utf-8")
+        (shelf / "boxed.py").write_text(boxed + "    def extra(self):\n        pass\n", encoding="utf-8")
+        table_red("a pattern that gained a method", stale)
+        (shelf / "boxed.py").write_text("class Box(:\n", encoding="utf-8")
+        table_red("a pattern that does not parse", unchecked)
+        (shelf / "boxed.py").write_text(boxed, encoding="utf-8")
+        (cdir / ("unchecked" + CHECK_SUFFIX)).write_text("{}", encoding="utf-8")
+        table_red("a newly added check whose pattern has methods", stale)
+        (cdir / ("unchecked" + CHECK_SUFFIX)).rename(cdir / ("ghost" + CHECK_SUFFIX))
+        table_red("a check without its pattern", unchecked)
+        (cdir / ("ghost" + CHECK_SUFFIX)).rename(troot / "ghost.off")
+        got = methods_table_problems(troot, tool=troot / "no_such_tool.py")
+        check("methods table: a missing generator is RED, not a pass",
+              len(got) == 1 and unchecked in got[0], got)
+        check("methods table: the fixture is clean again", methods_table_problems(troot) == [],
+              methods_table_problems(troot))
 
     # --- non-vacuity against the real tree -------------------------------------------------
     live_all, live_lang, _, _ = load_quarantine(ROOT)
@@ -1420,6 +1534,13 @@ def self_test(pub, deep=False) -> list:
     fc = run_checks(pub, inject_all={"__no_such_pattern_id__"}, quiet=True, probe=True)
     check("no probe -> the checks stay quiet (not wired to always fire)",
           not any("__no_such_pattern_id__" in f for f in fc), None)
+
+    def unreadable_table(fails):
+        return [f for f in fails if "unrecorded class methods cannot be checked" in f]
+
+    fd = run_checks(pub, quiet=True, probe=True, methods_tool=ROOT / "tools/__no_such_tool__.py")
+    check("methods table: the rule is part of the real tree's run (fires without its generator)",
+          len(unreadable_table(fd)) == 1 and not unreadable_table(fc), None)
 
     return out
 

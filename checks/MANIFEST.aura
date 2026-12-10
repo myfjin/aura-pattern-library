@@ -1,14 +1,14 @@
 {
   "manifest_version": 1,
   "trademark": "AURA Pattern Library",
-  "created": "2026-12-09",
+  "created": "2026-12-10",
   "algorithm": "ed25519",
   "public_key": "a051daad9b4724643d553430f4a3151cb9edb5182d806ab254ebe3a97deb046c",
   "files": [
     {
       "path": "README.md",
-      "sha256": "16362c40946edf4d47568cd1f85a0f1c709dedd4324748bb23a8c98171d177ad",
-      "bytes": 2287
+      "sha256": "aa32a2c891ec2d542e400aa693842d6509e5b0dc9cdc8c2c1f24033644bf295b",
+      "bytes": 5595
     },
     {
       "path": "python/data-science/bayesian_iii_modeling_and_selection/bic_selects_true_degree.check.json",

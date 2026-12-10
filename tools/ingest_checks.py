@@ -150,7 +150,7 @@ def main(argv=None) -> int:
     ap.add_argument("--check-only", action="store_true", help="examine and re-trace; write nothing")
     args = ap.parse_args(argv)
 
-    # KD-S4B-1: ingest re-signs checks/, so a check altered since its last signing would be signed
+    # Ingest re-signs checks/, so a check altered since its last signing would be signed
     # over silently. Refuse unless the checks/ already in this tree is authentic and every check
     # in it verifies -- before anything is written (not even --scratch) and before anything is signed.
     pub = (ROOT / "aura-signing.pub").read_text(encoding="utf-8").strip()

@@ -36,7 +36,7 @@ SRC_EXT = (".py", ".R", ".cpp", ".go", ".rs")
 MAX_TAG_LEN = 30                       # schema limit — tags longer than this are rejected
 # orchestrator._SKIP_DIRS, plus `checks`: the signed checks/ subtree holds only ForgeProof checks
 # and README.md (library_verify (l)); a .folder-nature written there is a stray file that breaks
-# its signature (KD-S4B-2). folder-nature 0.2.4's root spec has no exclude key, so the root verify
+# its signature. folder-nature 0.2.4's root spec has no exclude key, so the root verify
 # still asks for a .folder-nature in checks/ folders: a stated debt, not fixed here.
 SKIP_DIRS = {".git", ".hg", ".svn", "__pycache__", ".pytest_cache", ".venv",
              "node_modules", ".mypy_cache", "checks"}
